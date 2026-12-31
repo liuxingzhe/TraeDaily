@@ -124,7 +124,8 @@ internal sealed class Sidebar
         card = Card(image,second);
         if (card != null) return card;
         var header = reader.Read(image,scale,new Rectangle(12,60,200,270),2,1.3f);
-        bool agent = header.Any(l=>l.Text == "Agent" && l.Center.X < 96 && l.Center.Y < 125);
+        bool agent = header.Any(l=>(l.Text == "Agent" || l.Text == "TRAE") &&
+            l.Center.X < 96 && l.Center.Y < 125);
         bool nav = header.Any(l=>l.Text.Contains("TRAE宝") || l.Text.Contains("更多能力") ||
             l.Text.Contains("新建任务") || l.Text.Contains("插件市场") || l.Text.Contains("自动化"));
         if (agent && nav && HasText(image,new Rectangle(50,height-39,145,22)) &&

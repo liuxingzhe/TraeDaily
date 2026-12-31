@@ -14,7 +14,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("TRAE 每日签到")]
 [assembly: AssemblyDescription("Windows 桌面签到助手")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 
 internal static class Journal
 {

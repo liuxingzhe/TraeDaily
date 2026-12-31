@@ -50,7 +50,7 @@ internal sealed class Client : IDisposable
         finally { CloseDesktop(desktop); }
     }
 
-    private static IEnumerable<string> Paths()
+    private static IEnumerable<string> RunningPaths()
     {
         int session = Process.GetCurrentProcess().SessionId;
         foreach (var process in Process.GetProcessesByName("Trae CN"))
@@ -61,7 +61,11 @@ internal sealed class Client : IDisposable
             if (file != null && Path.GetFileName(file).Equals("Trae CN.exe", StringComparison.OrdinalIgnoreCase))
                 yield return file;
         }
-        // TRAE's installer registers custom directories (including non-system drives).
+    }
+
+    // TRAE's installer registers custom directories (including non-system drives).
+    internal static IEnumerable<string> InstalledPaths()
+    {
         foreach (var hive in new[] { Registry.CurrentUser, Registry.LocalMachine }) {
             using var apps = hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
             if (apps == null) continue;
@@ -79,7 +83,7 @@ internal sealed class Client : IDisposable
         yield return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"Trae CN\Trae CN.exe");
     }
 
-    internal static string FindInstallation() => Paths().FirstOrDefault(File.Exists);
+    internal static string FindInstallation() => RunningPaths().Concat(InstalledPaths()).FirstOrDefault(File.Exists);
 
     private static Dictionary<IntPtr,int> Windows(string path)
     {
@@ -118,7 +122,7 @@ internal sealed class Client : IDisposable
             }
         }
         if (windows.Count == 0) throw new InvalidOperationException("未找到 TRAE 国内版主窗口。");
-        if (windows.Count > 1) throw new InvalidOperationException("存在多个 TRAE 窗口，请保留一个 Agent 窗口后重试。");
+        if (windows.Count > 1) throw new InvalidOperationException("存在多个 TRAE 窗口，请保留一个主窗口后重试。");
         var pair = windows.Single();
         return new Client(pair.Key, pair.Value);
     }

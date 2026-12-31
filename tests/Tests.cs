@@ -15,9 +15,13 @@ internal static class Tests
     }
 
     [STAThread]
-    static int Main()
+    static int Main(string[] args)
     {
         try {
+            if (args.SequenceEqual(new[]{"--inspect"})) {
+                Client.SetProcessDpiAwarenessContext((IntPtr)(-4));
+                return System.Threading.Tasks.Task.Run(Inspect).GetAwaiter().GetResult();
+            }
             Assert(Schedule.Valid("23:59") && Schedule.Valid("00:00") && !Schedule.Valid("24:99"), "valid times");
             Assert(Schedule.Time() == null || Schedule.Valid(Schedule.Time()), "task scheduler read");
             var today = new DateTime(2026,12,30,9,0,0);
@@ -52,6 +56,10 @@ internal static class Tests
                     "Windows OCR " + text);
             }
             WalkThrough(sidebar);
+            using (var home = Home(false,"TRAE"))
+                Assert(sidebar.Scan(home).State == View.Agent, "TRAE sidebar title");
+            using (var home = Home(false,"Other"))
+                Assert(sidebar.Scan(home).State == View.Unknown, "reject unrelated sidebar");
             Console.WriteLine($"{count} passed");
             return 0;
         }
@@ -60,6 +68,29 @@ internal static class Tests
             if (e.InnerException != null) Console.WriteLine(e.InnerException.Message);
             return 1;
         }
+    }
+
+    // Explicit integration test. Never submit a claim or modify the user's journal.
+    static int Inspect()
+    {
+        Console.WriteLine("Launch path available without a running process: " +
+            Client.InstalledPaths().Any(System.IO.File.Exists));
+        using var client = Client.Open(false,out _);
+        Console.WriteLine($"{client.Width}x{client.Height} scale {client.Scale}");
+        var sidebar = new Sidebar(client.Height,client.Scale);
+        Screen last = null;
+        Screen Read() {
+            using var frame = client.Capture();
+            last = sidebar.Scan(frame);
+            Console.WriteLine($"{last.State} {last.Target} {last.Close}");
+            return last;
+        }
+        void Press(Point target) {
+            if (last.State == View.Offer) throw new InvalidOperationException("Offer found. Stopping before claim.");
+            client.Click(target);
+        }
+        Console.WriteLine(new CheckIn(Read,Press,System.Threading.Thread.Sleep).Run(false));
+        return 0;
     }
 
     static void WalkThrough(Sidebar sidebar)
@@ -85,7 +116,7 @@ internal static class Tests
         Assert(index==4 && receipt.Contains("成功"), "OCR check-in from Agent to receipt");
     }
 
-    static Bitmap Home(bool menu)
+    static Bitmap Home(bool menu, string title = "Agent")
     {
         var image = new Bitmap(650,650);
         using var g = Graphics.FromImage(image);
@@ -93,7 +124,7 @@ internal static class Tests
         g.Clear(Color.FromArgb(38,38,38));
         using var font = new Font("Microsoft YaHei UI",13,FontStyle.Regular,GraphicsUnit.Pixel);
         using var bold = new Font("Microsoft YaHei UI",18,FontStyle.Bold,GraphicsUnit.Pixel);
-        g.DrawString("Agent",bold,Brushes.White,17,74);
+        g.DrawString(title,bold,Brushes.White,17,74);
         g.DrawString("新建任务",font,Brushes.White,39,127);
         g.DrawString("TRAE 宝",font,Brushes.White,39,163);
         g.DrawString("更多能力",font,Brushes.White,39,307);

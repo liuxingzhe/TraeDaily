@@ -71,7 +71,7 @@ internal sealed class CheckIn
         if (s.State != View.Done) {
             if (submitted) throw new InvalidOperationException("已点击领取，但未看到成功回执。请在 TRAE 核实。");
             if (s.State == View.Unreadable) throw new InvalidOperationException("签到按钮文字无法确认，未点击。");
-            throw new InvalidOperationException("未识别签到入口，请确认 TRAE 已登录并展开 Agent 左侧栏。");
+            throw new InvalidOperationException("未识别签到入口，请确认 TRAE 已登录并展开左侧栏。");
         }
         // Confirmation is authoritative even if the panel closes by itself.
         try { Press(s, true); } catch (InvalidOperationException) { }
