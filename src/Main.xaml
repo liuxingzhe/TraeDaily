@@ -101,6 +101,6 @@
             </StackPanel>
         </Border>
         <TextBlock FontSize="12" Foreground="#526C63" TextWrapping="Wrap" Margin="2,2,0,0" LineHeight="19"
-            Text="到点自动启动 TRAE 并打开签到窗口，可关闭助手。请保持登录，退出 TRAE 前展开左侧栏。锁屏时等解锁后补查。"/>
+            Text="到点自动启动 TRAE，可关闭助手。请保持登录并展开左侧栏。锁屏时会尝试后台签到，未确认则解锁后补查。"/>
     </StackPanel>
 </Window>

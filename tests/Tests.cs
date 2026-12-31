@@ -18,10 +18,16 @@ internal static class Tests
     static int Main(string[] args)
     {
         try {
-            if (args.SequenceEqual(new[]{"--inspect"})) {
+            if (args.SequenceEqual(new[]{"--inspect"}) || args.SequenceEqual(new[]{"--inspect-locked"})) {
                 Client.SetProcessDpiAwarenessContext((IntPtr)(-4));
-                return System.Threading.Tasks.Task.Run(Inspect).GetAwaiter().GetResult();
+                return System.Threading.Tasks.Task.Run(()=>Inspect(args[0]=="--inspect-locked")).GetAwaiter().GetResult();
             }
+            Assert(Session.Classify(0,0,false) == DesktopMode.Locked, "local session locked");
+            Assert(Session.Classify(0,1,true) == DesktopMode.Interactive, "interactive user desktop");
+            Assert(Session.Classify(0,1,false) == DesktopMode.Unavailable, "unavailable user desktop");
+            Assert(Session.Classify(4,0,false) == DesktopMode.Unavailable &&
+                Session.Classify(0,-1,false) == DesktopMode.Unavailable, "disconnected or unknown session");
+            TestLocked();
             Assert(Schedule.Valid("23:59") && Schedule.Valid("00:00") && !Schedule.Valid("24:99"), "valid times");
             Assert(Schedule.Time() == null || Schedule.Valid(Schedule.Time()), "task scheduler read");
             var today = new DateTime(2026,12,30,9,0,0);
@@ -70,12 +76,47 @@ internal static class Tests
         }
     }
 
-    // Explicit integration test. Never submit a claim or modify the user's journal.
-    static int Inspect()
+    static void TestLocked()
     {
+        foreach (var frozen in new[]{View.Unknown,View.Done,View.Offer,View.Agent,View.Menu}) {
+            var frame = new Screen(frozen,new Point(50,50),new Point(290,470));
+            int hits = 0;
+            void Press(Point p) {
+                if ((frozen == View.Offer || frozen == View.Done) && p != frame.Close)
+                    throw new Exception("acted on a frozen card");
+                hits++;
+            }
+            try { new CheckIn(()=>frame,Press,_=>{}).Run(false,true); throw new Exception("false success"); }
+            catch (InvalidOperationException) { Assert(hits <= 1, "locked frozen " + frozen); }
+        }
+        int i = 0;
+        var sequence = new[]{View.Offer,View.Agent,View.Menu,View.Offer,View.Done};
+        Screen Read() => new Screen(sequence[i],new Point(40,600),new Point(280,490));
+        void Click(Point p) {
+            if ((i==0 || i==4) != (p.X==280)) throw new Exception("wrong locked control");
+            i++;
+        }
+        string receipt = new CheckIn(Read, Click, _=>{}).Run(false,true);
+        Assert(receipt.Contains("成功") && i==5, "locked refresh, claim and confirm");
+    }
+
+    // Explicit integration test. Never submit a claim or modify the user's journal.
+    static int Inspect(bool waitForLock)
+    {
+        if (waitForLock) {
+            Console.WriteLine("Waiting up to 180s for a manual lock.");
+            if (!System.Threading.SpinWait.SpinUntil(()=> {
+                System.Threading.Thread.Sleep(1000);
+                return Session.Current() == DesktopMode.Locked;
+            },180000)) return 3;
+            System.Threading.Thread.Sleep(5000);
+        }
+        var mode = Session.Current();
+        Console.WriteLine("Session: " + mode);
+        if (mode != (waitForLock ? DesktopMode.Locked : DesktopMode.Interactive)) return 3;
         Console.WriteLine("Launch path available without a running process: " +
             Client.InstalledPaths().Any(System.IO.File.Exists));
-        using var client = Client.Open(false,out _);
+        using var client = Client.Open(false,out _,mode);
         Console.WriteLine($"{client.Width}x{client.Height} scale {client.Scale}");
         var sidebar = new Sidebar(client.Height,client.Scale);
         Screen last = null;
@@ -86,10 +127,11 @@ internal static class Tests
             return last;
         }
         void Press(Point target) {
-            if (last.State == View.Offer) throw new InvalidOperationException("Offer found. Stopping before claim.");
+            if (last.State == View.Offer && target != last.Close)
+                throw new InvalidOperationException("Offer found. Stopping before claim.");
             client.Click(target);
         }
-        Console.WriteLine(new CheckIn(Read,Press,System.Threading.Thread.Sleep).Run(false));
+        Console.WriteLine(new CheckIn(Read,Press,System.Threading.Thread.Sleep).Run(false,waitForLock));
         return 0;
     }
 

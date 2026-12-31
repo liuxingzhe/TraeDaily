@@ -49,11 +49,11 @@ internal sealed class CheckIn
 
     private static bool IsCard(Screen s) => s.State == View.Done || s.State == View.Offer;
 
-    internal string Run(bool started)
+    internal string Run(bool started, bool locked = false)
     {
         var s = WaitFor(v=> v.State != View.Unknown, started ? 25 : 3);
-        if (s.State == View.Done) {
-            // Refresh a card left open across midnight before trusting yesterday's state.
+        if (s.State == View.Done || (locked && s.State == View.Offer)) {
+            // Require a fresh navigation transition before acting on a possibly frozen card.
             Press(s, true);
             s = WaitFor(v=>v.State == View.Agent || v.State == View.Menu, 4);
             if (s.State != View.Agent && s.State != View.Menu)
@@ -78,15 +78,15 @@ internal sealed class CheckIn
         return submitted ? "签到成功，已确认领取" : "TRAE 显示已领取";
     }
 
-    internal static string Execute()
+    internal static string Execute(DesktopMode mode)
     {
-        using var client = Client.Open(true, out bool started);
+        using var client = Client.Open(true, out bool started, mode);
         if (started) Thread.Sleep(2000);
         var sidebar = new Sidebar(client.Height,client.Scale);
         Screen Scan() {
             using var frame = client.Capture();
             return sidebar.Scan(frame);
         }
-        return new CheckIn(Scan,client.Click,Thread.Sleep).Run(started);
+        return new CheckIn(Scan,client.Click,Thread.Sleep).Run(started,mode == DesktopMode.Locked);
     }
 }

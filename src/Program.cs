@@ -14,7 +14,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("TRAE 每日签到")]
 [assembly: AssemblyDescription("Windows 桌面签到助手")]
-[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 internal static class Journal
 {
@@ -62,15 +62,21 @@ internal static class Program
         try {
             var start = DateTime.Now;
             if (Journal.Done(Journal.Entries(),start)) return 0;
-            if (!Client.DesktopAvailable()) {
+            var mode = Session.Current();
+            if (mode == DesktopMode.Unavailable) {
                 var latest = Journal.Entries().FirstOrDefault();
                 if (latest == null || latest[1] != "WAIT" ||
                     !latest[0].StartsWith(start.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)))
-                    Journal.Write("WAIT","桌面已锁定，等待解锁");
+                    Journal.Write("WAIT","当前会话不可用，等待登录或解锁");
                 return scheduled == null ? 3 : 0; // The unlock trigger will pick this up.
             }
-            string result = CheckIn.Execute();
-            Journal.Write("OK",result,start);
+            string result;
+            try { result = CheckIn.Execute(mode); }
+            catch (Exception ex) when (mode == DesktopMode.Locked) {
+                Journal.Write("WAIT","锁屏未确认，解锁后补查。" + Journal.Message(ex));
+                return scheduled == null ? 3 : 0;
+            }
+            Journal.Write("OK",(mode == DesktopMode.Locked ? "锁屏后台 · " : "") + result,start);
             return 0;
         }
         catch (Exception e) { Journal.Write("ERR",Journal.Message(e)); return 1; }

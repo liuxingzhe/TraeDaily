@@ -24,13 +24,12 @@ internal sealed class Client : IDisposable
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr wnd, out int pid);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr wnd, StringBuilder name, int size);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr wnd, uint msg, IntPtr param, IntPtr data);
-    [DllImport("user32.dll")] private static extern IntPtr OpenInputDesktop(int flags, bool inherit, int access);
-    [DllImport("user32.dll")] private static extern bool CloseDesktop(IntPtr desktop);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool GetUserObjectInformation(IntPtr obj, int index, StringBuilder data, int size, out int needed);
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr wnd);
     private delegate bool WindowVisitor(IntPtr handle, IntPtr data);
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowVisitor callback, IntPtr data);
 
     private readonly IntPtr handle;
+    private readonly DesktopMode mode;
     private readonly int pid;
     private readonly bool minimized;
     private readonly Size size;
@@ -38,25 +37,12 @@ internal sealed class Client : IDisposable
     internal int Height => (int)Math.Round(size.Height / Scale);
     internal int Width => (int)Math.Round(size.Width / Scale);
 
-    internal static bool DesktopAvailable()
-    {
-        var desktop = OpenInputDesktop(0, false, 1);
-        if (desktop == IntPtr.Zero) return false;
-        try {
-            var name = new StringBuilder(64);
-            return GetUserObjectInformation(desktop, 2, name, 128, out _) &&
-                name.ToString().Equals("Default", StringComparison.OrdinalIgnoreCase);
-        }
-        finally { CloseDesktop(desktop); }
-    }
-
     private static IEnumerable<string> RunningPaths()
     {
-        int session = Process.GetCurrentProcess().SessionId;
         foreach (var process in Process.GetProcessesByName("Trae CN"))
         using (process) {
             string file = null;
-            try { if (process.SessionId == session) file = process.MainModule.FileName; }
+            try { if (process.SessionId == Session.Id) file = process.MainModule.FileName; }
             catch (Exception ex) when (ex is InvalidOperationException || ex is System.ComponentModel.Win32Exception) { }
             if (file != null && Path.GetFileName(file).Equals("Trae CN.exe", StringComparison.OrdinalIgnoreCase))
                 yield return file;
@@ -96,7 +82,7 @@ internal sealed class Client : IDisposable
             GetWindowThreadProcessId(wnd, out int id);
             try {
                 using var p = Process.GetProcessById(id);
-                if (p.ProcessName.Equals("Trae CN", StringComparison.OrdinalIgnoreCase) &&
+                if (p.SessionId == Session.Id && p.ProcessName.Equals("Trae CN", StringComparison.OrdinalIgnoreCase) &&
                     p.MainModule.FileName.Equals(path, StringComparison.OrdinalIgnoreCase) &&
                     (IsIconic(wnd) || (GetClientRect(wnd, out Rect r) && r.Right >= 600 && r.Bottom >= 460)))
                     windows.Add(wnd, id);
@@ -107,10 +93,11 @@ internal sealed class Client : IDisposable
         return windows;
     }
 
-    internal static Client Open(bool launch, out bool started)
+    internal static Client Open(bool launch, out bool started, DesktopMode mode)
     {
         started = false;
-        if (!DesktopAvailable()) throw new InvalidOperationException("等待 Windows 桌面解锁。");
+        if (mode == DesktopMode.Unavailable || mode != Session.Current())
+            throw new InvalidOperationException("Windows 会话不可用或已改变。");
         string path = FindInstallation() ?? throw new FileNotFoundException("请先打开 TRAE 国内版并登录。");
         var windows = Windows(path);
         if (windows.Count == 0 && launch) {
@@ -124,11 +111,13 @@ internal sealed class Client : IDisposable
         if (windows.Count == 0) throw new InvalidOperationException("未找到 TRAE 国内版主窗口。");
         if (windows.Count > 1) throw new InvalidOperationException("存在多个 TRAE 窗口，请保留一个主窗口后重试。");
         var pair = windows.Single();
-        return new Client(pair.Key, pair.Value);
+        return new Client(pair.Key, pair.Value, mode);
     }
 
-    private Client(IntPtr wnd, int id)
+    private Client(IntPtr wnd, int id, DesktopMode mode)
     {
+        this.mode = mode;
+        if (Session.Current() != mode) throw new InvalidOperationException("Windows 会话状态已改变。");
         handle = wnd;
         pid = id;
         minimized = IsIconic(wnd);
@@ -144,7 +133,8 @@ internal sealed class Client : IDisposable
     private void Validate()
     {
         GetWindowThreadProcessId(handle, out int owner);
-        if (owner != pid || !DesktopAvailable() || !IsWindowVisible(handle) || IsIconic(handle) ||
+        if (owner != pid || Session.Current() != mode || IsHungAppWindow(handle) ||
+            !IsWindowVisible(handle) || IsIconic(handle) ||
             GetSize() != size || Width < 600 || Height < 460 || GetDpiForWindow(handle) != (int)(Scale * 96))
             throw new InvalidOperationException("TRAE 窗口已变化或桌面不可用，已停止。");
     }
